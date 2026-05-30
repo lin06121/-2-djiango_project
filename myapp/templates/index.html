@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Sensor Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;600;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#ff6b6b;--muted:#94a3b8}
+    *{box-sizing:border-box;font-family:Inter,system-ui,Segoe UI,Roboto,sans-serif}
+    body{margin:0;background:linear-gradient(180deg,#071029 0%,#071b2f 60%);color:#e6eef8;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px}
+    .wrap{width:100%;max-width:1100px}
+    .hero{display:flex;gap:24px;align-items:stretch}
+    .left{flex:1;background:rgba(255,255,255,0.03);padding:20px;border-radius:12px;backdrop-filter:blur(6px);box-shadow:0 6px 24px rgba(3,7,18,0.6)}
+    .right{width:360px;display:flex;flex-direction:column;gap:16px}
+    .title{display:flex;align-items:center;gap:12px}
+    .logo{width:56px;height:56px;border-radius:8px;background-image:url('https://images.unsplash.com/photo-1509395176047-4a66953fd231?auto=format&fit=crop&w=400&q=60');background-size:cover;box-shadow:0 6px 18px rgba(0,0,0,0.5)}
+    h1{margin:0;font-size:20px}
+    p.lead{color:var(--muted);margin:6px 0 18px}
+    .cards{display:flex;gap:12px}
+    .card{flex:1;padding:16px;border-radius:10px;background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));border:1px solid rgba(255,255,255,0.03);position:relative;overflow:hidden}
+    .value{font-weight:800;font-size:28px}
+    .label{color:var(--muted);font-size:13px}
+    .spark{position:absolute;right:-30px;bottom:-30px;width:140px;height:140px;background:radial-gradient(circle at 30% 30%, rgba(255,107,107,0.18), transparent 40%);transform:rotate(12deg);filter:blur(6px);}
+    canvas{background:transparent}
+    footer{margin-top:18px;color:var(--muted);font-size:13px}
+    .anim-pulse{animation:pulse 2s infinite}
+    @keyframes pulse{0%{transform:scale(1)}50%{transform:scale(1.03)}100%{transform:scale(1)}}
+    @media(max-width:900px){.hero{flex-direction:column}.right{width:100%}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div class="left">
+        <div class="title">
+          <div class="logo"></div>
+          <div>
+            <h1>实时温湿度看板</h1>
+            <p class="lead">从 LoRa 网关接收数据并以 WebSocket 实时推送到页面。</p>
+          </div>
+        </div>
+
+        <div style="height:16px"></div>
+        <div class="cards">
+          <div class="card">
+            <div class="spark"></div>
+            <div class="label">温度</div>
+            <div id="temp" class="value">-- °C</div>
+          </div>
+          <div class="card">
+            <div class="label">湿度</div>
+            <div id="hum" class="value">-- %RH</div>
+          </div>
+        </div>
+
+        <div style="height:20px"></div>
+        <div style="background:rgba(255,255,255,0.02);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.03)">
+          <canvas id="chart" height="140"></canvas>
+        </div>
+        <footer>连接状态：<span id="status">离线</span></footer>
+      </div>
+
+      <div class="right">
+        <div class="card anim-pulse">
+          <div class="label">最新读数</div>
+          <div id="latest" class="value">等待数据...</div>
+        </div>
+
+        <div class="card">
+          <div class="label">说明</div>
+          <div style="color:var(--muted);margin-top:8px;font-size:14px">此页面使用 WebSocket 接收来自服务器的温湿度数据，并在图表上实时更新。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 使用相对协议与 host，避免写死 IP
+    const wsScheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    const socket = new WebSocket(wsScheme + location.host + '/ws/sensors/');
+
+    const statusEl = document.getElementById('status');
+    const tempEl = document.getElementById('temp');
+    const humEl = document.getElementById('hum');
+    const latestEl = document.getElementById('latest');
+
+    // Chart.js 初始化
+    const ctx = document.getElementById('chart').getContext('2d');
+    const chartData = {labels:[], datasets:[{label:'温度 (°C)',borderColor:'#ff6b6b',backgroundColor:'rgba(255,107,107,0.08)',data:[]},{label:'湿度 (%)',borderColor:'#60a5fa',backgroundColor:'rgba(96,165,250,0.06)',data:[]} ]};
+    const chart = new Chart(ctx,{type:'line',data:chartData,options:{animation:false,scales:{y:{beginAtZero:false}},interaction:{intersect:false,mode:'index'}}});
+
+    function addPoint(t,h){
+      const time = new Date().toLocaleTimeString();
+      chart.data.labels.push(time);
+      chart.data.datasets[0].data.push(t);
+      chart.data.datasets[1].data.push(h);
+      if(chart.data.labels.length>20){chart.data.labels.shift();chart.data.datasets.forEach(ds=>ds.data.shift());}
+      chart.update();
+    }
+
+    socket.onopen = ()=>{statusEl.innerText='已连接';statusEl.style.color='#7efc8a'};
+    socket.onclose = ()=>{statusEl.innerText='已断开';statusEl.style.color='#ff9aa2'};
+    socket.onerror = (e)=>{console.error('ws error',e);statusEl.innerText='错误'};
+
+    socket.onmessage = function(e){
+      try{
+        const data = JSON.parse(e.data);
+        const temperature = parseFloat(data.temperature);
+        const humidity = parseFloat(data.humidity);
+
+        tempEl.innerText = temperature.toFixed(2) + ' °C';
+        humEl.innerText = humidity.toFixed(2) + ' %RH';
+        latestEl.innerText = `${temperature.toFixed(2)} °C / ${humidity.toFixed(2)} %`;
+        addPoint(temperature, humidity);
+      }catch(err){console.error('invalid data',err,e.data)}
+    };
+  </script>
+</body>
+</html>
